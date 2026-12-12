@@ -1,0 +1,5 @@
+# raw ASC scrape dumps (the built index.html already contains what the site needs)
+courses.json
+grades.json
+prereq.json
+restrictions.json
