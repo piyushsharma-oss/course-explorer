@@ -43,6 +43,7 @@ textarea{width:100%;font:12px/1.4 ui-monospace,monospace;padding:7px 9px;border:
 .ilink{cursor:pointer;text-decoration:underline dotted;text-underline-offset:2px}.ilink:hover{color:var(--acc)}
 .ib{display:inline-block;min-width:44px;text-align:center;padding:1px 6px;border-radius:6px;color:#fff;font-weight:600;font-size:12px}
 .tag.CM{background:#e0f2fe;color:#026aa2}html.dark .tag.CM{background:#0b2a3d;color:#7cd4fd}
+.chip.x.on{background:#d92d20;border-color:#d92d20;color:#fff}
 .req{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0;font-size:13px}
 .req b.ok{color:var(--g5)}.req b.no{color:var(--g1)}.req b.maybe{color:var(--g2)}
 .bar{display:flex;height:6px;border-radius:4px;overflow:hidden;background:var(--line)}
@@ -122,8 +123,11 @@ table{border-collapse:collapse;width:100%;font-size:12.5px}td,th{padding:5px 7px
   <label class="row"><input type="checkbox" id="onlyG"> Only courses with grade history</label>
   <label class="row"><input type="checkbox" id="hideClash"> Hide courses that clash with my timetable</label>
   <label class="row"><input type="checkbox" id="hideProj"> Hide projects, seminars &amp; non-credit</label>
-  <h3>Slot <span class="mini" id="slotClear">clear</span></h3>
+  <h3>Show only slots <span class="mini" id="slotClear">clear</span></h3>
   <div class="chips" id="slots"></div>
+  <h3>Hide slots <span class="mini" id="xslotClear">clear</span></h3>
+  <div class="chips" id="xslots"></div>
+  <p class="meta" style="margin:4px 0 0">Courses meeting only in these slots are hidden. A course stays if any section is in a free slot.</p>
   <h3>Departments <span class="mini" id="dAll">all</span><span class="mini" id="dNone">none</span></h3>
   <div class="depts" id="depts"></div>
 </aside>
@@ -163,7 +167,7 @@ for(const k in SLOT){const best=Object.entries(SLOT[k]).sort((a,b)=>b[1]-a[1])[0
 const slotOrder=k=>{const n=parseInt(k);return isNaN(n)?(k[0]==='L'?100+ +k.slice(1):200+k.charCodeAt(0)):n};
 const SLOTS=Object.keys(SLOT).filter(k=>SLOT[k].length&&!k.includes('/')).sort((a,b)=>slotOrder(a)-slotOrder(b));
 
-let state={q:'',elec:'',cmf:'',type:'',sort:'p9',min9:0,onlyG:false,hideClash:false,hideProj:false,slots:new Set(),
+let state={q:'',elec:'',cmf:'',type:'',sort:'p9',min9:0,onlyG:false,hideClash:false,hideProj:false,slots:new Set(),xslots:new Set(store.get('xslots',[])),
   depts:new Set(store.get('depts',null)||[...new Set(DATA.map(c=>c.dept))])};
 let busy=new Set(store.get('busy',[])), picks=store.get('picks',{});
 
@@ -210,6 +214,7 @@ function init(){
   $('#sTotal').textContent=DATA.length;$('#sGraded').textContent=DATA.filter(c=>c.g).length;
   const types=[...new Set(DATA.map(c=>c.type))].sort();$('#type').innerHTML='<option value="">All types</option>'+types.map(t=>`<option>${esc(t)}</option>`).join('');
   $('#slots').innerHTML=SLOTS.map(k=>`<span class="chip" data-slot="${k}">${k}</span>`).join('');
+  $('#xslots').innerHTML=SLOTS.map(k=>`<span class="chip x ${state.xslots.has(k)?'on':''}" data-xslot="${k}">${k}</span>`).join('');
   const depts=[...new Set(DATA.map(c=>c.dept))].sort();
   $('#depts').innerHTML=depts.map(d=>`<label><input type="checkbox" data-dept="${esc(d)}" ${state.depts.has(d)?'checked':''}>${esc(d)}</label>`).join('');
   $('#busyBtns').innerHTML=SLOTS.map(k=>`<span class="chip ${busy.has(k)?'on':''}" data-busy="${k}">${k}</span>`).join('');
@@ -225,6 +230,8 @@ function bind(){
   $('#min9').oninput=e=>{state.min9=+e.target.value;$('#minv').textContent=state.min9+'%';render()};
   for(const id of ['onlyG','hideClash','hideProj','noPre','noRes','noCon'])$('#'+id).onchange=e=>{state[id]=e.target.checked;render()};
   $('#slots').onclick=e=>{const k=e.target.dataset.slot;if(!k)return;state.slots.has(k)?state.slots.delete(k):state.slots.add(k);e.target.classList.toggle('on');render()};
+  $('#xslots').onclick=e=>{const k=e.target.dataset.xslot;if(!k)return;state.xslots.has(k)?state.xslots.delete(k):state.xslots.add(k);e.target.classList.toggle('on');store.set('xslots',[...state.xslots]);render()};
+  $('#xslotClear').onclick=()=>{state.xslots.clear();store.set('xslots',[]);document.querySelectorAll('#xslots .chip').forEach(c=>c.classList.remove('on'));render()};
   $('#slotClear').onclick=()=>{state.slots.clear();document.querySelectorAll('#slots .chip').forEach(c=>c.classList.remove('on'));render()};
   $('#depts').onchange=e=>{const d=e.target.dataset.dept;e.target.checked?state.depts.add(d):state.depts.delete(d);store.set('depts',[...state.depts]);render()};
   $('#dAll').onclick=()=>{document.querySelectorAll('#depts input').forEach(i=>{i.checked=true;state.depts.add(i.dataset.dept)});store.set('depts',[...state.depts]);render()};
@@ -252,6 +259,7 @@ function filtered(){
     if(state.hideProj&&PROJ.test(c.type))return false;
     if(state.onlyG&&!c.g)return false;
     if(state.min9&&(!c.g||c.g.p9<state.min9))return false;
+    if(state.xslots.size){const sl=c.secs.filter(s=>s.slot);if(sl.length&&sl.every(s=>s.slot.split('/').some(k=>state.xslots.has(k))))return false}
     if(state.slots.size&&!c.secs.some(s=>s.slot.split('/').some(k=>state.slots.has(k))))return false;
     if(state.q){const h=(c.code+' '+c.code.replace(' ','')+' '+c.name+' '+c.instr.join(' ')).toLowerCase();if(!h.includes(state.q))return false}
     if(state.hideClash&&!(c.code in picks)&&courseClashes(c))return false;
